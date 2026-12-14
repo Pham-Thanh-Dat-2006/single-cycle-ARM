@@ -1,0 +1,22 @@
+# Vivado generated project & run artifacts
+vivado_proj/
+*.jou
+*.log
+*.str
+*.dmp
+*.pb
+*.wdb
+*.vcd
+.Xil/
+
+# Vivado xsim temporary files
+sim/xsim.dir/
+sim/webtalk*
+sim/xelab*
+sim/xvhdl*
+sim/xsim*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
