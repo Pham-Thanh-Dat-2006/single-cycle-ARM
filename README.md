@@ -1,5 +1,9 @@
 # Bộ vi xử lý ARM đơn chu kỳ (Single-Cycle ARM Processor) trên FPGA ZedBoard (Zynq-7000)
 
+<p align="center">
+  <img src="docs/zedboard.jpg" alt="ZedBoard Zynq-7000 Development Board" width="600"/>
+</p>
+
 Đồ án cuối kỳ môn **Thực hành Thiết kế Số**: Mô hình hóa mức RTL bằng **VHDL**, mô phỏng chức năng (Behavioral Simulation), tổng hợp, thực thi (Place & Route), phân tích thời gian và kiểm thử thực tế trên bo mạch **ZedBoard (XC7Z020CLG484-1)** bằng **Vivado 2022.1**.
 
 ---
