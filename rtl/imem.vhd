@@ -1,7 +1,6 @@
 library IEEE;
 use IEEE.STD_LOGIC_1164.all;
 use IEEE.NUMERIC_STD.all;
-use STD.TEXTIO.all;
 
 entity imem is
     generic (
@@ -16,52 +15,28 @@ end entity imem;
 architecture behave of imem is
     type ramtype is array (0 to 63) of STD_LOGIC_VECTOR(31 downto 0);
 
-    function hex_char_to_slv(c : character) return STD_LOGIC_VECTOR is
-    begin
-        case c is
-            when '0' => return "0000";
-            when '1' => return "0001";
-            when '2' => return "0010";
-            when '3' => return "0011";
-            when '4' => return "0100";
-            when '5' => return "0101";
-            when '6' => return "0110";
-            when '7' => return "0111";
-            when '8' => return "1000";
-            when '9' => return "1001";
-            when 'a' | 'A' => return "1010";
-            when 'b' | 'B' => return "1011";
-            when 'c' | 'C' => return "1100";
-            when 'd' | 'D' => return "1101";
-            when 'e' | 'E' => return "1110";
-            when 'f' | 'F' => return "1111";
-            when others => return "0000";
-        end case;
-    end function;
-
-    impure function init_mem(filename : string) return ramtype is
-        file f       : text open read_mode is filename;
-        variable l   : line;
-        variable c   : character;
-        variable res : ramtype := (others => (others => '0'));
-        variable idx : integer := 0;
-        variable word : STD_LOGIC_VECTOR(31 downto 0);
-    begin
-        while not endfile(f) and idx < 64 loop
-            readline(f, l);
-            if l'length >= 8 then
-                for i in 0 to 7 loop
-                    read(l, c);
-                    word(31 - i*4 downto 28 - i*4) := hex_char_to_slv(c);
-                end loop;
-                res(idx) := word;
-                idx := idx + 1;
-            end if;
-        end loop;
-        return res;
-    end function;
-
-    constant mem : ramtype := init_mem(MEM_FILE);
+    -- Program ROM loaded directly from asm/test_program.s (identical to sim/memfile.dat)
+    constant mem : ramtype := (
+        0  => x"E04F000F", -- 0x00: SUB  R0, R15, R15
+        1  => x"E2801005", -- 0x04: ADD  R1, R0, #5
+        2  => x"E2802000", -- 0x08: ADD  R2, R0, #0
+        3  => x"E0822001", -- 0x0C: ADD  R2, R2, R1      (LOOP)
+        4  => x"E2511001", -- 0x10: SUBS R1, R1, #1
+        5  => x"1AFFFFFC", -- 0x14: BNE  LOOP
+        6  => x"E5802000", -- 0x18: STR  R2, [R0, #0]    -> DMEM[0] = 0x0F
+        7  => x"E38230A0", -- 0x1C: ORR  R3, R2, #0xA0
+        8  => x"E5803004", -- 0x20: STR  R3, [R0, #4]    -> DMEM[1] = 0xAF
+        9  => x"E203403C", -- 0x24: AND  R4, R3, #0x3C
+        10 => x"E5804008", -- 0x28: STR  R4, [R0, #8]    -> DMEM[2] = 0x2C
+        11 => x"E5905004", -- 0x2C: LDR  R5, [R0, #4]
+        12 => x"E5906008", -- 0x30: LDR  R6, [R0, #8]
+        13 => x"E0057006", -- 0x34: AND  R7, R5, R6
+        14 => x"E1858002", -- 0x38: ORR  R8, R5, R2
+        15 => x"E0489007", -- 0x3C: SUB  R9, R8, R7
+        16 => x"E580900C", -- 0x40: STR  R9, [R0, #12]   -> DMEM[3] = 0x83
+        17 => x"EAFFFFFE", -- 0x44: B    DONE
+        others => x"00000000"
+    );
 begin
     -- Word-aligned address: a(7 downto 2) selects 64 instructions
     rd <= mem(to_integer(unsigned(a(7 downto 2))));

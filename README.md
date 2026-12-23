@@ -49,9 +49,12 @@ Bộ vi xử lý hỗ trợ đầy đủ 7 lệnh cơ bản (và mở rộng h�
 │   └── zedboard_arm.xdc        # Ràng buộc chân I/O & xung nhịp 100 MHz cho ZedBoard
 ├── scripts/
 │   └── build_vivado.tcl        # Script Tcl tự động tạo project, Synth, Impl & xuất Bitstream
-└── reports/
-    ├── utilization_impl.rpt    # Báo cáo tài nguyên phần cứng sau Implementation
-    └── timing_summary_impl.rpt # Báo cáo phân tích thời gian (STA)
+├── reports/
+│   ├── utilization_impl.rpt    # Báo cáo tài nguyên phần cứng sau Implementation
+│   └── timing_summary_impl.rpt # Báo cáo phân tích thời gian (STA)
+└── docs/
+    ├── zedboard.jpg            # Hình ảnh bo mạch ZedBoard (Zynq-7000)
+    └── arm_circuit_diagram.html # Sơ đồ khối mạch tương tác (CPU ARM, ZedBoard, Control Unit)
 ```
 
 ---

@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sơ đồ mạch Bộ vi xử lý ARM đơn chu kỳ (ZedBoard)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .wire { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.2s, stroke-width 0.2s, opacity 0.2s; }
+    .wire-data { stroke: var(--foreground); opacity: 0.78; }
+    .wire-ctrl { stroke: #3b82f6; opacity: 0.85; }
+    .wire-clk  { stroke: #10b981; opacity: 0.8; stroke-dasharray: 4 3; }
+    .wire-active { stroke: #ef4444 !important; stroke-width: 3.2 !important; opacity: 1 !important; }
+    .wire-dim { opacity: 0.22 !important; }
+    .blk { fill: var(--card); stroke: var(--foreground); stroke-width: 1.8; transition: stroke 0.2s, fill 0.2s; }
+    .blk-ctrl { fill: var(--card); stroke: #3b82f6; stroke-width: 2; }
+    .blk-mem  { fill: var(--card); stroke: #8b5cf6; stroke-width: 2; }
+    .blk-alu  { fill: var(--card); stroke: #f59e0b; stroke-width: 2; }
+    .blk-mux  { fill: var(--card); stroke: #06b6d4; stroke-width: 1.8; }
+    .blk-io   { fill: var(--card); stroke: #10b981; stroke-width: 1.8; }
+    .lbl { fill: var(--foreground); font-size: 12px; font-weight: 600; font-family: system-ui, -apple-system, sans-serif; }
+    .lbl-sub { fill: var(--muted-foreground); font-size: 12px; font-family: ui-monospace, monospace; }
+    .lbl-ctrl { fill: #3b82f6; font-size: 12px; font-weight: 600; font-family: ui-monospace, monospace; }
+    .tab-btn { transition: all 0.15s; }
+    .tab-active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4 md:p-6">
+  <div class="max-w-6xl mx-auto space-y-4">
+    <!-- Header & Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--card-border)]">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">Sơ đồ mạch Bộ vi xử lý ARM đơn chu kỳ (VHDL — ZedBoard)</h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Khớp 100% các module trong <code class="font-mono">rtl/*.vhd</code> • Chọn chế độ xem hoặc nhấn từng loại lệnh để tô sáng đường tín hiệu.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnExportSvg" class="px-3 py-1.5 text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] cursor-pointer">
+          Tải SVG (Báo cáo)
+        </button>
+        <button id="btnExportPng" class="px-3 py-1.5 text-xs font-medium rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">
+          Tải PNG nền trắng
+        </button>
+      </div>
+    </div>
+
+    <!-- View Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap gap-2">
+        <button class="tab-btn tab-active px-3 py-1.5 text-xs font-semibold rounded-md border border-[var(--border)] cursor-pointer" data-tab="cpu">
+          1. Lõi CPU ARM (Datapath + Control Unit)
+        </button>
+        <button class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-tab="zedboard">
+          2. Hệ thống ZedBoard (zedboard_top.vhd)
+        </button>
+        <button class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-tab="control">
+          3. Chi tiết Control Unit (decoder + condlogic)
+        </button>
+      </div>
+
+      <!-- Instruction Path Highlighter (visible on CPU tab) -->
+      <div id="instrBar" class="flex flex-wrap items-center gap-1.5 text-xs">
+        <span class="text-[var(--muted-foreground)] mr-1">Đường đi lệnh:</span>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer" data-instr="all">Tất cả</button>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-instr="dp_reg">ADD/SUB/AND/ORR (Reg)</button>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-instr="dp_imm">ADD/SUB/AND/ORR (Imm)</button>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-instr="ldr">LDR</button>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-instr="str">STR</button>
+        <button class="instr-btn px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer" data-instr="branch">B / BNE</button>
+      </div>
+    </div>
+
+    <!-- Active Instruction Info Banner -->
+    <div id="instrInfo" class="hidden text-xs px-3 py-2 rounded-md border border-[var(--card-border)] bg-[var(--card)] flex flex-wrap gap-x-4 gap-y-1 font-mono"></div>
+
+    <!-- Diagram Canvas -->
+    <div class="rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-3 overflow-x-auto">
+
+      <!-- ==================== TAB 1: SINGLE-CYCLE ARM CPU ==================== -->
+      <svg id="svg-cpu" viewBox="0 0 1160 620" class="w-full min-w-[920px] h-auto block">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+          </marker>
+          <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+          </marker>
+          <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+          </marker>
+        </defs>
+
+        <!-- Title inside SVG -->
+        <text x="20" y="26" class="lbl" style="font-size:14px">SƠ ĐỒ KIẾN TRÚC BỘ VI XỬ LÝ ARM ĐƠN CHU KỲ (arm.vhd + imem.vhd + dmem.vhd)</text>
+        <text x="20" y="44" class="lbl-sub">Đường đen: Bus dữ liệu 32-bit / địa chỉ  |  Đường xanh dương: Tín hiệu điều khiển  |  Đường xanh lá nét đứt: Clock/Reset</text>
+
+        <!-- CONTROL UNIT BLOCK -->
+        <rect x="330" y="65" width="165" height="165" rx="8" class="blk-ctrl" />
+        <text x="412" y="88" text-anchor="middle" class="lbl" style="fill:#3b82f6">CONTROL UNIT</text>
+        <text x="412" y="105" text-anchor="middle" class="lbl-sub">(controller.vhd)</text>
+        <rect x="345" y="118" width="135" height="44" rx="5" class="blk" />
+        <text x="412" y="137" text-anchor="middle" class="lbl">Decoder</text>
+        <text x="412" y="153" text-anchor="middle" class="lbl-sub">Main + ALU + PC</text>
+        <rect x="345" y="172" width="135" height="44" rx="5" class="blk" />
+        <text x="412" y="191" text-anchor="middle" class="lbl">CondLogic</text>
+        <text x="412" y="207" text-anchor="middle" class="lbl-sub">NZCV + CondEx</text>
+
+        <!-- PC MUX (u_pcmux) -->
+        <polygon points="35,320 65,335 65,395 35,410" class="blk-mux" />
+        <text x="48" y="346" text-anchor="middle" class="lbl-sub">0</text>
+        <text x="48" y="394" text-anchor="middle" class="lbl-sub">1</text>
+        <text x="50" y="427" text-anchor="middle" class="lbl-sub">u_pcmux</text>
+
+        <!-- PC REGISTER (u_pcreg) -->
+        <rect x="90" y="325" width="60" height="80" rx="6" class="blk" />
+        <text x="120" y="362" text-anchor="middle" class="lbl">PC</text>
+        <text x="120" y="380" text-anchor="middle" class="lbl-sub">flopr</text>
+
+        <!-- IMEM (u_imem) -->
+        <rect x="180" y="300" width="110" height="130" rx="6" class="blk-mem" />
+        <text x="235" y="355" text-anchor="middle" class="lbl">Instruction</text>
+        <text x="235" y="373" text-anchor="middle" class="lbl">Memory</text>
+        <text x="235" y="392" text-anchor="middle" class="lbl-sub">(imem.vhd)</text>
+        <text x="190" y="370" class="lbl-sub">A</text>
+        <text x="268" y="370" class="lbl-sub">RD</text>
+
+        <!-- ADDER PC+4 (u_pcadd1) -->
+        <rect x="190" y="470" width="82" height="50" rx="6" class="blk" />
+        <text x="231" y="493" text-anchor="middle" class="lbl">+ 4</text>
+        <text x="231" y="510" text-anchor="middle" class="lbl-sub">PCPlus4</text>
+
+        <!-- ADDER PC+8 (u_pcadd2) -->
+        <rect x="315" y="470" width="82" height="50" rx="6" class="blk" />
+        <text x="356" y="493" text-anchor="middle" class="lbl">+ 4</text>
+        <text x="356" y="510" text-anchor="middle" class="lbl-sub">PCPlus8</text>
+
+        <!-- RA1 MUX (u_ra1mux) -->
+        <polygon points="365,280 392,292 392,336 365,348" class="blk-mux" />
+        <text x="377" y="304" text-anchor="middle" class="lbl-sub">0</text>
+        <text x="377" y="334" text-anchor="middle" class="lbl-sub">1</text>
+        <text x="378" y="274" text-anchor="middle" class="lbl-sub">RA1</text>
+
+        <!-- RA2 MUX (u_ra2mux) -->
+        <polygon points="365,365 392,377 392,421 365,433" class="blk-mux" />
+        <text x="377" y="389" text-anchor="middle" class="lbl-sub">0</text>
+        <text x="377" y="419" text-anchor="middle" class="lbl-sub">1</text>
+        <text x="378" y="360" text-anchor="middle" class="lbl-sub">RA2</text>
+
+        <!-- REGISTER FILE (u_rf) -->
+        <rect x="430" y="285" width="140" height="175" rx="6" class="blk" />
+        <text x="500" y="358" text-anchor="middle" class="lbl">Register File</text>
+        <text x="500" y="376" text-anchor="middle" class="lbl-sub">16 x 32-bit</text>
+        <text x="500" y="394" text-anchor="middle" class="lbl-sub">(regfile.vhd)</text>
+        <text x="438" y="318" class="lbl-sub">A1</text>
+        <text x="438" y="403" class="lbl-sub">A2</text>
+        <text x="438" y="430" class="lbl-sub">A3/WD3</text>
+        <text x="438" y="452" class="lbl-sub">R15</text>
+        <text x="538" y="330" class="lbl-sub">RD1</text>
+        <text x="538" y="403" class="lbl-sub">RD2</text>
+        <text x="488" y="302" class="lbl-ctrl">WE3</text>
+
+        <!-- EXTEND UNIT (u_ext) -->
+        <rect x="445" y="510" width="120" height="58" rx="6" class="blk" />
+        <text x="505" y="536" text-anchor="middle" class="lbl">Extend</text>
+        <text x="505" y="554" text-anchor="middle" class="lbl-sub">8 / 12 / 24-bit</text>
+
+        <!-- SRCB MUX (u_srcbmux) -->
+        <polygon points="625,380 655,395 655,455 625,470" class="blk-mux" />
+        <text x="638" y="406" text-anchor="middle" class="lbl-sub">0</text>
+        <text x="638" y="454" text-anchor="middle" class="lbl-sub">1</text>
+        <text x="640" y="488" text-anchor="middle" class="lbl-sub">SrcBMux</text>
+
+        <!-- ALU (u_alu) -->
+        <polygon points="700,300 795,335 795,435 700,470 700,405 722,385 700,365" class="blk-alu" />
+        <text x="752" y="382" text-anchor="middle" class="lbl">ALU</text>
+        <text x="752" y="400" text-anchor="middle" class="lbl-sub">32-bit</text>
+
+        <!-- DMEM (u_dmem) -->
+        <rect x="865" y="315" width="125" height="145" rx="6" class="blk-mem" />
+        <text x="927" y="378" text-anchor="middle" class="lbl">Data Memory</text>
+        <text x="927" y="396" text-anchor="middle" class="lbl-sub">64 x 32-bit</text>
+        <text x="927" y="414" text-anchor="middle" class="lbl-sub">(dmem.vhd)</text>
+        <text x="873" y="388" class="lbl-sub">A</text>
+        <text x="873" y="445" class="lbl-sub">WD</text>
+        <text x="964" y="388" class="lbl-sub">RD</text>
+        <text x="915" y="332" class="lbl-ctrl">WE</text>
+
+        <!-- RESULT MUX (u_resmux) -->
+        <polygon points="1045,355 1075,370 1075,430 1045,445" class="blk-mux" />
+        <text x="1058" y="381" text-anchor="middle" class="lbl-sub">1</text>
+        <text x="1058" y="429" text-anchor="middle" class="lbl-sub">0</text>
+        <text x="1060" y="463" text-anchor="middle" class="lbl-sub">ResMux</text>
+
+        <!-- ==================== DATA WIRES ==================== -->
+        <!-- PCNext -> PC -> IMEM & PC+4 -->
+        <path d="M 65 365 L 90 365" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <path d="M 150 365 L 180 365" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <path d="M 164 365 L 164 495 L 190 495" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+
+        <!-- PCPlus4 -> PCPlus8 & feedback to PCMux(0) -->
+        <path d="M 272 495 L 315 495" class="wire wire-data" data-paths="all branch" marker-end="url(#arr)" />
+        <path d="M 292 495 L 292 555 L 18 555 L 18 340 L 35 340" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str" marker-end="url(#arr)" />
+
+        <!-- PCPlus8 -> RF R15 -->
+        <path d="M 397 495 L 412 495 L 412 450 L 430 450" class="wire wire-data" data-paths="all branch" marker-end="url(#arr)" />
+
+        <!-- Instr bus from IMEM -->
+        <path d="M 290 365 L 310 365" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" />
+        <!-- Instr[31:12] -> Control Unit -->
+        <path d="M 310 365 L 310 150 L 330 150" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <text x="278" y="255" class="lbl-sub" transform="rotate(-90 278 255)">Instr[31:12]</text>
+        <!-- Instr[19:16] -> RA1(0), "1111" -> RA1(1) -->
+        <path d="M 310 300 L 365 300" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str" marker-end="url(#arr)" />
+        <text x="316" y="294" class="lbl-sub">19:16</text>
+        <path d="M 340 330 L 365 330" class="wire wire-data" data-paths="all branch" marker-end="url(#arr)" />
+        <text x="322" y="334" class="lbl-sub">15</text>
+        <!-- Instr[3:0] -> RA2(0), Instr[15:12] -> RA2(1) -->
+        <path d="M 310 385 L 365 385" class="wire wire-data" data-paths="all dp_reg" marker-end="url(#arr)" />
+        <text x="322" y="379" class="lbl-sub">3:0</text>
+        <path d="M 310 415 L 365 415" class="wire wire-data" data-paths="all str" marker-end="url(#arr)" />
+        <text x="316" y="410" class="lbl-sub">15:12</text>
+        <!-- Instr[23:0] -> Extend -->
+        <path d="M 310 365 L 310 538 L 445 538" class="wire wire-data" data-paths="all dp_imm ldr str branch" marker-end="url(#arr)" />
+        <text x="342" y="532" class="lbl-sub">Instr[23:0]</text>
+
+        <!-- RA1, RA2 -> RF -->
+        <path d="M 392 314 L 430 314" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <path d="M 392 399 L 430 399" class="wire wire-data" data-paths="all dp_reg str" marker-end="url(#arr)" />
+
+        <!-- RD1 -> ALU SrcA -->
+        <path d="M 570 330 L 700 330" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <text x="615" y="322" class="lbl-sub">SrcA</text>
+
+        <!-- RD2 -> SrcBMux(0) & WriteData to DMEM -->
+        <path d="M 570 400 L 625 400" class="wire wire-data" data-paths="all dp_reg" marker-end="url(#arr)" />
+        <path d="M 596 400 L 596 495 L 835 495 L 835 440 L 865 440" class="wire wire-data" data-paths="all str" marker-end="url(#arr)" />
+        <text x="720" y="488" class="lbl-sub">WriteData</text>
+
+        <!-- ExtImm -> SrcBMux(1) -->
+        <path d="M 565 538 L 608 538 L 608 450 L 625 450" class="wire wire-data" data-paths="all dp_imm ldr str branch" marker-end="url(#arr)" />
+        <text x="572" y="556" class="lbl-sub">ExtImm</text>
+
+        <!-- SrcB -> ALU -->
+        <path d="M 655 425 L 700 425" class="wire wire-data" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr)" />
+        <text x="664" y="418" class="lbl-sub">SrcB</text>
+
+        <!-- ALUResult -> DMEM(A) & ResMux(0) -->
+        <path d="M 795 385 L 865 385" class="wire wire-data" data-paths="all ldr str" marker-end="url(#arr)" />
+        <text x="802" y="376" class="lbl-sub">ALUResult</text>
+        <path d="M 822 385 L 822 522 L 1015 522 L 1015 425 L 1045 425" class="wire wire-data" data-paths="all dp_reg dp_imm branch" marker-end="url(#arr)" />
+
+        <!-- DMEM ReadData -> ResMux(1) -->
+        <path d="M 990 385 L 1045 385" class="wire wire-data" data-paths="all ldr" marker-end="url(#arr)" />
+        <text x="994" y="376" class="lbl-sub">ReadData</text>
+
+        <!-- Result feedback -> RF WD3 & PCMux(1) -->
+        <path d="M 1075 400 L 1118 400 L 1118 590 L 418 590 L 418 426 L 430 426" class="wire wire-data" data-paths="all dp_reg dp_imm ldr" marker-end="url(#arr)" />
+        <path d="M 418 590 L 10 590 L 10 390 L 35 390" class="wire wire-data" data-paths="all branch" marker-end="url(#arr)" />
+        <text x="980" y="582" class="lbl-sub">Result[31:0]</text>
+
+        <!-- ==================== CONTROL WIRES ==================== -->
+        <!-- PCSrc -->
+        <path d="M 495 82 L 1135 82 L 1135 606 L 50 606 L 50 404" class="wire wire-ctrl" data-paths="all branch" marker-end="url(#arr-blue)" />
+        <text x="515" y="76" class="lbl-ctrl">PCSrc</text>
+
+        <!-- MemtoReg -->
+        <path d="M 495 104 L 1060 104 L 1060 362" class="wire wire-ctrl" data-paths="all ldr" marker-end="url(#arr-blue)" />
+        <text x="515" y="98" class="lbl-ctrl">MemtoReg</text>
+
+        <!-- MemWrite -->
+        <path d="M 495 126 L 927 126 L 927 315" class="wire wire-ctrl" data-paths="all str" marker-end="url(#arr-blue)" />
+        <text x="515" y="120" class="lbl-ctrl">MemWrite</text>
+
+        <!-- ALUControl[1:0] -->
+        <path d="M 495 148 L 748 148 L 748 317" class="wire wire-ctrl" data-paths="all dp_reg dp_imm ldr str branch" marker-end="url(#arr-blue)" />
+        <text x="515" y="142" class="lbl-ctrl">ALUControl[1:0]</text>
+
+        <!-- ALUSrc -->
+        <path d="M 495 170 L 640 170 L 640 387" class="wire wire-ctrl" data-paths="all dp_imm ldr str branch" marker-end="url(#arr-blue)" />
+        <text x="515" y="164" class="lbl-ctrl">ALUSrc</text>
+
+        <!-- ImmSrc[1:0] -->
+        <path d="M 495 192 L 585 192 L 585 574 L 505 574 L 505 568" class="wire wire-ctrl" data-paths="all dp_imm ldr str branch" marker-end="url(#arr-blue)" />
+        <text x="515" y="186" class="lbl-ctrl">ImmSrc[1:0]</text>
+
+        <!-- RegWrite -->
+        <path d="M 495 214 L 500 214 L 500 285" class="wire wire-ctrl" data-paths="all dp_reg dp_imm ldr" marker-end="url(#arr-blue)" />
+        <text x="505" y="236" class="lbl-ctrl">RegWrite</text>
+
+        <!-- RegSrc[1:0] -->
+        <path d="M 412 230 L 412 254 L 378 254 L 378 286" class="wire wire-ctrl" data-paths="all branch str" marker-end="url(#arr-blue)" />
+        <text x="418" y="250" class="lbl-ctrl">RegSrc[1:0]</text>
+
+        <!-- ALUFlags[3:0] feedback to Control Unit -->
+        <path d="M 772 326 L 772 246 L 470 246 L 470 230" class="wire wire-ctrl" data-paths="all dp_reg dp_imm branch" marker-end="url(#arr-blue)" />
+        <text x="615" y="240" class="lbl-ctrl">ALUFlags[3:0] (N,Z,C,V)</text>
+      </svg>
+
+      <!-- ==================== TAB 2: ZEDBOARD TOP ==================== -->
+      <svg id="svg-zedboard" viewBox="0 0 1100 460" class="w-full min-w-[820px] h-auto hidden">
+        <defs>
+          <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+          </marker>
+          <marker id="arr2-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+          </marker>
+        </defs>
+
+        <text x="20" y="28" class="lbl" style="font-size:14px">SƠ ĐỒ TÍCH HỢP PHẦN CỨNG TRÊN ZEDBOARD XC7Z020CLG484-1 (zedboard_top.vhd)</text>
+        <text x="20" y="46" class="lbl-sub">Giao tiếp chân vật lý: Y9 (100 MHz), P16 (BTNC Reset), SW0–SW7 (F22..M15), LED0–LED7 (T22..U14)</text>
+
+        <!-- Input Pins -->
+        <rect x="25" y="90" width="145" height="44" rx="6" class="blk-io" />
+        <text x="97" y="110" text-anchor="middle" class="lbl">clk (Y9)</text>
+        <text x="97" y="126" text-anchor="middle" class="lbl-sub">100 MHz LVCMOS33</text>
+
+        <rect x="25" y="165" width="145" height="44" rx="6" class="blk-io" />
+        <text x="97" y="185" text-anchor="middle" class="lbl">btnc (P16)</text>
+        <text x="97" y="201" text-anchor="middle" class="lbl-sub">Reset Active-High</text>
+
+        <rect x="25" y="280" width="145" height="58" rx="6" class="blk-io" />
+        <text x="97" y="305" text-anchor="middle" class="lbl">sw[7:0]</text>
+        <text x="97" y="323" text-anchor="middle" class="lbl-sub">F22..M15 (LVCMOS18)</text>
+
+        <!-- Clock Divider -->
+        <rect x="225" y="88" width="135" height="62" rx="6" class="blk" />
+        <text x="292" y="113" text-anchor="middle" class="lbl">Clock Divider</text>
+        <text x="292" y="131" text-anchor="middle" class="lbl-sub">clk_div[1:0] (÷4)</text>
+        <text x="292" y="145" text-anchor="middle" class="lbl-sub" style="fill:#10b981">cpu_clk = 25 MHz</text>
+
+        <!-- u_cpu_sys (top.vhd) -->
+        <rect x="420" y="85" width="240" height="235" rx="8" class="blk-ctrl" />
+        <text x="540" y="112" text-anchor="middle" class="lbl" style="fill:#3b82f6">u_cpu_sys (top.vhd)</text>
+        <rect x="440" y="126" width="200" height="48" rx="5" class="blk" />
+        <text x="540" y="148" text-anchor="middle" class="lbl">u_arm (arm.vhd)</text>
+        <text x="540" y="164" text-anchor="middle" class="lbl-sub">Controller + Datapath</text>
+        <rect x="440" y="186" width="95" height="50" rx="5" class="blk-mem" />
+        <text x="487" y="208" text-anchor="middle" class="lbl">u_imem</text>
+        <text x="487" y="224" text-anchor="middle" class="lbl-sub">ROM 64x32</text>
+        <rect x="545" y="186" width="95" height="50" rx="5" class="blk-mem" />
+        <text x="592" y="208" text-anchor="middle" class="lbl">u_dmem</text>
+        <text x="592" y="224" text-anchor="middle" class="lbl-sub">RAM 64x32</text>
+        <text x="430" y="280" class="lbl-sub">dbg_addr[5:0]</text>
+        <text x="562" y="266" class="lbl-sub">PC_out[31:0]</text>
+        <text x="562" y="288" class="lbl-sub">WriteData / WE</text>
+        <text x="562" y="310" class="lbl-sub">dbg_data[31:0]</text>
+
+        <!-- last_wd register -->
+        <rect x="720" y="230" width="115" height="56" rx="6" class="blk" />
+        <text x="777" y="254" text-anchor="middle" class="lbl">last_wd[7:0]</text>
+        <text x="777" y="272" text-anchor="middle" class="lbl-sub">Chốt khi MemW=1</text>
+
+        <!-- LED MUX -->
+        <polygon points="880,170 925,190 925,310 880,330" class="blk-mux" />
+        <text x="900" y="210" text-anchor="middle" class="lbl-sub">PC</text>
+        <text x="900" y="255" text-anchor="middle" class="lbl-sub">WD</text>
+        <text x="900" y="298" text-anchor="middle" class="lbl-sub">DM</text>
+        <text x="902" y="350" text-anchor="middle" class="lbl-sub">MUX chọn LED</text>
+
+        <!-- Output LEDs -->
+        <rect x="965" y="218" width="115" height="64" rx="6" class="blk-io" />
+        <text x="1022" y="244" text-anchor="middle" class="lbl">led[7:0]</text>
+        <text x="1022" y="262" text-anchor="middle" class="lbl-sub">T22..U14</text>
+        <text x="1022" y="276" text-anchor="middle" class="lbl-sub">LVCMOS33</text>
+
+        <!-- Wires -->
+        <path d="M 170 112 L 225 112" class="wire wire-clk" marker-end="url(#arr2-g)" />
+        <path d="M 360 118 L 420 118" class="wire wire-clk" marker-end="url(#arr2-g)" />
+        <path d="M 170 187 L 292 187 L 292 150" class="wire wire-clk" marker-end="url(#arr2-g)" />
+        <path d="M 292 187 L 420 187" class="wire wire-clk" marker-end="url(#arr2-g)" />
+        <path d="M 170 300 L 420 300" class="wire wire-data" marker-end="url(#arr2)" />
+        <text x="275" y="293" class="lbl-sub">sw[5:0] → dbg_addr</text>
+        <path d="M 170 322 L 200 322 L 200 390 L 902 390 L 902 320" class="wire wire-ctrl" marker-end="url(#arr2)" />
+        <text x="510" y="382" class="lbl-ctrl">sw[7:6]: 0x→DMEM[sw[5:0]] | 10→PC_out[7:0] | 11→last_wd[7:0]</text>
+
+        <!-- Outputs from top -->
+        <path d="M 660 205 L 880 205" class="wire wire-data" marker-end="url(#arr2)" />
+        <text x="740" y="198" class="lbl-sub">PC_out[7:0]</text>
+        <path d="M 660 258 L 720 258" class="wire wire-data" marker-end="url(#arr2)" />
+        <path d="M 835 258 L 880 258" class="wire wire-data" marker-end="url(#arr2)" />
+        <path d="M 660 305 L 880 305" class="wire wire-data" marker-end="url(#arr2)" />
+        <text x="735" y="324" class="lbl-sub">dbg_data[7:0]</text>
+        <path d="M 925 250 L 965 250" class="wire wire-data" marker-end="url(#arr2)" />
+      </svg>
+
+      <!-- ==================== TAB 3: CONTROL UNIT DETAIL ==================== -->
+      <svg id="svg-control" viewBox="0 0 1100 470" class="w-full min-w-[820px] h-auto hidden">
+        <defs>
+          <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" />
+          </marker>
+          <marker id="arr3-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+          </marker>
+        </defs>
+
+        <text x="20" y="28" class="lbl" style="font-size:14px">CHI TIẾT KHỐI ĐIỀU KHIỂN — CONTROL UNIT (controller.vhd = decoder.vhd + condlogic.vhd)</text>
+
+        <!-- Decoder container -->
+        <rect x="145" y="55" width="420" height="365" rx="8" class="blk-ctrl" />
+        <text x="355" y="80" text-anchor="middle" class="lbl" style="fill:#3b82f6">decoder.vhd</text>
+
+        <!-- PC Logic -->
+        <rect x="175" y="100" width="360" height="62" rx="6" class="blk" />
+        <text x="355" y="125" text-anchor="middle" class="lbl">PC Logic</text>
+        <text x="355" y="145" text-anchor="middle" class="lbl-sub">PCS = '1' khi (Rd = "1111" và RegW = '1') hoặc Branch = '1'</text>
+
+        <!-- Main Decoder -->
+        <rect x="175" y="185" width="360" height="105" rx="6" class="blk" />
+        <text x="355" y="208" text-anchor="middle" class="lbl">Main Decoder (Giải mã Op[1:0], Funct[5], Funct[0])</text>
+        <text x="195" y="232" class="lbl-sub">Op=00: DP Reg/Imm → RegW=1, ALUOp=1, ALUSrc=Funct(5)</text>
+        <text x="195" y="252" class="lbl-sub">Op=01: LDR/STR    → ImmSrc=01, ALUSrc=1, MemtoReg/MemW</text>
+        <text x="195" y="272" class="lbl-sub">Op=10: Branch (B) → Branch=1, ImmSrc=10, RegSrc(0)=1</text>
+
+        <!-- ALU Decoder -->
+        <rect x="175" y="312" width="360" height="88" rx="6" class="blk" />
+        <text x="355" y="335" text-anchor="middle" class="lbl">ALU Decoder (Giải mã ALUOp, Funct[4:0])</text>
+        <text x="195" y="358" class="lbl-sub">0100→ADD(00) | 0010→SUB(01) | 0000→AND(10) | 1100→ORR(11)</text>
+        <text x="195" y="378" class="lbl-sub">FlagW(1)=Funct(0) (S-bit), FlagW(0)=S-bit cho ADD/SUB</text>
+
+        <!-- CondLogic container -->
+        <rect x="645" y="55" width="315" height="235" rx="8" class="blk-ctrl" />
+        <text x="802" y="80" text-anchor="middle" class="lbl" style="fill:#3b82f6">condlogic.vhd</text>
+
+        <rect x="670" y="98" width="265" height="65" rx="6" class="blk" />
+        <text x="802" y="122" text-anchor="middle" class="lbl">Thanh ghi cờ NZCV (Flags[3:0])</text>
+        <text x="802" y="142" text-anchor="middle" class="lbl-sub">Cập nhật ở rising_edge(clk) khi FlagWrite=1</text>
+
+        <rect x="670" y="182" width="265" height="86" rx="6" class="blk" />
+        <text x="802" y="206" text-anchor="middle" class="lbl">Condition Check (Cond[3:0] → CondEx)</text>
+        <text x="802" y="226" text-anchor="middle" class="lbl-sub">EQ(0000), NE(0001), GE(1010), AL(1110)...</text>
+        <text x="802" y="246" text-anchor="middle" class="lbl-sub">PCSrc = PCS &amp; CondEx | RegWrite = RegW &amp; CondEx</text>
+
+        <!-- Inputs on left -->
+        <text x="20" y="135" class="lbl-sub">Rd [15:12]</text>
+        <path d="M 105 130 L 175 130" class="wire wire-data" marker-end="url(#arr3)" />
+        <text x="20" y="228" class="lbl-sub">Op [27:26]</text>
+        <path d="M 105 224 L 175 224" class="wire wire-data" marker-end="url(#arr3)" />
+        <text x="20" y="256" class="lbl-sub">Funct [25:20]</text>
+        <path d="M 118 252 L 175 252" class="wire wire-data" marker-end="url(#arr3)" />
+        <path d="M 132 252 L 132 355 L 175 355" class="wire wire-data" marker-end="url(#arr3)" />
+
+        <!-- Decoder -> CondLogic -->
+        <path d="M 535 125 L 670 125" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="572" y="118" class="lbl-ctrl">PCS, RegW, MemW</text>
+        <path d="M 535 355 L 605 355 L 605 148 L 670 148" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="558" y="346" class="lbl-ctrl">FlagW[1:0]</text>
+
+        <!-- Cond & ALUFlags inputs -->
+        <text x="670" y="45" class="lbl-sub">Cond[31:28] &amp; ALUFlags[3:0] →</text>
+
+        <!-- Outputs on right -->
+        <path d="M 960 125 L 1015 125" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="1020" y="130" class="lbl-ctrl">PCSrc</text>
+        <path d="M 960 165 L 1015 165" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="1020" y="170" class="lbl-ctrl">RegWrite</text>
+        <path d="M 960 205 L 1015 205" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="1020" y="210" class="lbl-ctrl">MemWrite</text>
+
+        <!-- Direct outputs from Decoder -->
+        <path d="M 535 235 L 622 235 L 622 330 L 1015 330" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="645" y="324" class="lbl-ctrl">MemtoReg, ALUSrc, ImmSrc[1:0], RegSrc[1:0]</text>
+        <path d="M 535 385 L 1015 385" class="wire wire-ctrl" marker-end="url(#arr3-b)" />
+        <text x="645" y="379" class="lbl-ctrl">ALUControl[1:0]</text>
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab-btn');
+    const svgs = {
+      cpu: document.getElementById('svg-cpu'),
+      zedboard: document.getElementById('svg-zedboard'),
+      control: document.getElementById('svg-control')
+    };
+    const instrBar = document.getElementById('instrBar');
+    const instrInfo = document.getElementById('instrInfo');
+    let currentTab = 'cpu';
+
+    const instrMeta = {
+      all: null,
+      dp_reg: 'ADD/SUB/AND/ORR (Reg): PCSrc=0 | RegWrite=1 | ALUSrc=0 | MemWrite=0 | MemtoReg=0 | RegSrc=00 | SrcA=RD1, SrcB=RD2 → ALU → WD3',
+      dp_imm: 'ADD/SUB/AND/ORR (Imm): PCSrc=0 | RegWrite=1 | ALUSrc=1 | ImmSrc=00 (8-bit) | MemWrite=0 | MemtoReg=0 | SrcA=RD1, SrcB=ExtImm → ALU → WD3',
+      ldr:    'LDR Rd, [Rn, #imm12]:  PCSrc=0 | RegWrite=1 | ALUSrc=1 | ImmSrc=01 (12-bit) | ALUControl=00(ADD) | MemWrite=0 | MemtoReg=1 | DMEM[ALUResult] → WD3',
+      str:    'STR Rd, [Rn, #imm12]:  PCSrc=0 | RegWrite=0 | ALUSrc=1 | ImmSrc=01 (12-bit) | RegSrc=10 (RA2=Rd) | ALUControl=00(ADD) | MemWrite=1 | RD2 → DMEM[ALUResult]',
+      branch: 'B / BNE label:         PCSrc=CondEx | RegWrite=0 | ALUSrc=1 | ImmSrc=10 (24-bit<<2) | RegSrc=01 (RA1=R15=PC+8) | ALUControl=00(ADD) | Result → PCNext'
+    };
+
+    tabs.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentTab = btn.dataset.tab;
+        tabs.forEach(b => {
+          b.classList.remove('tab-active');
+          b.classList.add('bg-[var(--card)]');
+        });
+        btn.classList.add('tab-active');
+        btn.classList.remove('bg-[var(--card)]');
+
+        Object.entries(svgs).forEach(([k, el]) => {
+          el.classList.toggle('hidden', k !== currentTab);
+        });
+        instrBar.classList.toggle('hidden', currentTab !== 'cpu');
+        if (currentTab !== 'cpu') instrInfo.classList.add('hidden');
+      });
+    });
+
+    const instrBtns = document.querySelectorAll('.instr-btn');
+    const cpuWires = document.querySelectorAll('#svg-cpu .wire');
+
+    instrBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.instr;
+        instrBtns.forEach(b => {
+          b.classList.remove('bg-[var(--primary)]', 'text-[var(--primary-foreground)]');
+          b.classList.add('bg-[var(--card)]');
+        });
+        btn.classList.add('bg-[var(--primary)]', 'text-[var(--primary-foreground)]');
+        btn.classList.remove('bg-[var(--card)]');
+
+        if (mode === 'all') {
+          instrInfo.classList.add('hidden');
+          cpuWires.forEach(w => w.classList.remove('wire-active', 'wire-dim'));
+        } else {
+          instrInfo.textContent = instrMeta[mode];
+          instrInfo.classList.remove('hidden');
+          cpuWires.forEach(w => {
+            const paths = (w.dataset.paths || '').split(' ');
+            if (paths.includes(mode)) {
+              w.classList.add('wire-active');
+              w.classList.remove('wire-dim');
+            } else {
+              w.classList.remove('wire-active');
+              w.classList.add('wire-dim');
+            }
+          });
+        }
+      });
+    });
+
+    // Helper: serialize active SVG with clean light-mode styles for Word report export
+    function buildPrintSvgString() {
+      const orig = svgs[currentTab];
+      const clone = orig.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const vb = orig.getAttribute('viewBox').split(' ');
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      bg.setAttribute('x', 0); bg.setAttribute('y', 0);
+      bg.setAttribute('width', vb[2]); bg.setAttribute('height', vb[3]);
+      bg.setAttribute('fill', '#ffffff');
+      clone.insertBefore(bg, clone.firstChild);
+
+      const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+      style.textContent = `
+        .wire { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .wire-data { stroke: #111827; }
+        .wire-ctrl { stroke: #2563eb; }
+        .wire-clk  { stroke: #059669; stroke-dasharray: 4 3; }
+        .wire-active { stroke: #dc2626; stroke-width: 3.2; }
+        .wire-dim { opacity: 0.2; }
+        .blk { fill: #f9fafb; stroke: #111827; stroke-width: 1.8; }
+        .blk-ctrl { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
+        .blk-mem  { fill: #f5f3ff; stroke: #7c3aed; stroke-width: 2; }
+        .blk-alu  { fill: #fffbeb; stroke: #d97706; stroke-width: 2; }
+        .blk-mux  { fill: #ecfeff; stroke: #0891b2; stroke-width: 1.8; }
+        .blk-io   { fill: #ecfdf5; stroke: #059669; stroke-width: 1.8; }
+        .lbl { fill: #111827; font-size: 12px; font-weight: 600; font-family: Arial, sans-serif; }
+        .lbl-sub { fill: #4b5563; font-size: 12px; font-family: Consolas, monospace; }
+        .lbl-ctrl { fill: #2563eb; font-size: 12px; font-weight: 600; font-family: Consolas, monospace; }
+      `;
+      clone.insertBefore(style, clone.firstChild);
+      return new XMLSerializer().serializeToString(clone);
+    }
+
+    document.getElementById('btnExportSvg').addEventListener('click', () => {
+      const svgStr = buildPrintSvgString();
+      const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `arm_${currentTab}_diagram.svg`;
+      a.click();
+    });
+
+    document.getElementById('btnExportPng').addEventListener('click', () => {
+      const svgStr = buildPrintSvgString();
+      const vb = svgs[currentTab].getAttribute('viewBox').split(' ').map(Number);
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = vb[2] * scale;
+      canvas.height = vb[3] * scale;
+      const ctx = canvas.getContext('2d');
+      const img = new Image();
+      img.onload = () => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `arm_${currentTab}_diagram.png`;
+        a.click();
+      };
+      img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgStr)));
+    });
+  </script>
+</body>
+</html>
